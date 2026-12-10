@@ -26,6 +26,7 @@ ADDON_NAME = ADDON.getAddonInfo("name")  # BFI Player
 PLAYER_ID_ATTR = "data-ref-id"
 PLAYER_ACCOUNT_ATTR = "data-account"
 PLAYER_PLAYER_ATTR = "data-player"
+WATCHLIST_MAX_PAGES = 50
 # BFI+ redesign (2024-25): cards are <a class="film-card ..."> elements.
 # The <a> tag is both the card container AND the clickable link (href on the card itself).
 JIG = {
@@ -419,29 +420,46 @@ def show_watchlist():
         ku.notification(ADDON_NAME, ku.localize(32033), time=6000)
         ku.show_settings()
         return
-    soup = bfis.get_html(bfis.get_page_url("account/watchlist"), use_auth=True)
-    if not soup:
-        return
-    if bfis.is_login_page(soup):
-        bfi_auth.logout()
-        ku.notification(ADDON_NAME, ku.localize(32046), time=6000)
-        ku.show_settings()
-        return
-    found = False
-    # BFI has switched watchlist markup between div.card and a.film-card; support both
-    cards = [(c, parse_film_card) for c in soup.find_all("a", "film-card")]
-    cards += [(c, parse_card) for c in soup.find_all("div", "card")]
-    for card, parser in cards:
-        result = parser(card)
-        if not result:
-            continue
-        href, title, info, art = result
-        add_menu_item(show_film,
-                      title,
-                      args={"href": href},
-                      art=art,
-                      info=info)
-        found = True
+    # The watchlist is paged: the site's "Load more films" button fetches
+    # account/watchlist?check_logged_in=1&page=N.  Walk pages until one adds
+    # no new films (covers both an empty last page and a server that ignores
+    # the page parameter), capped as a safety stop.
+    seen = set()
+    page = 1
+    while page <= WATCHLIST_MAX_PAGES:
+        url = bfis.get_page_url("account/watchlist?check_logged_in=1&page={}".format(page))
+        soup = bfis.get_html(url, use_auth=True)
+        if not soup:
+            if page == 1:
+                return
+            break
+        if bfis.is_login_page(soup):
+            bfi_auth.logout()
+            ku.notification(ADDON_NAME, ku.localize(32046), time=6000)
+            ku.show_settings()
+            return
+        added = 0
+        # BFI has switched watchlist markup between div.card and a.film-card; support both
+        cards = [(c, parse_film_card) for c in soup.find_all("a", "film-card")]
+        cards += [(c, parse_card) for c in soup.find_all("div", "card")]
+        for card, parser in cards:
+            result = parser(card)
+            if not result:
+                continue
+            href, title, info, art = result
+            if href in seen:
+                continue
+            seen.add(href)
+            add_menu_item(show_film,
+                          title,
+                          args={"href": href},
+                          art=art,
+                          info=info)
+            added += 1
+        if not added:
+            break
+        page += 1
+    found = bool(seen)
     if not found:
         # Watchlist is empty — show a friendly placeholder
         add_menu_item(index, "[{}]".format(ku.localize(32012)))  # [Menu]

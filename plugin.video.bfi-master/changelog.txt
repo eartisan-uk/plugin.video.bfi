@@ -1,3 +1,7 @@
+v1.5.11
+- Fix watchlist showing only the first page (24 films): fetch
+  account/watchlist?check_logged_in=1&page=N until a page adds no new films
+
 v1.5.10
 - Fix watchlist listing: BFI switched /account/watchlist to a.film-card markup; add
   parse_film_card() and accept both film-card and div.card layouts
